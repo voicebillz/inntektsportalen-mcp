@@ -16,7 +16,7 @@ import { getAccessToken, API } from './oauth.js'
 import { makeApi } from './api.js'
 import { registerTools } from './tools.js'
 
-const server = new McpServer({ name: 'inntektsportalen', version: '0.1.0' })
+const server = new McpServer({ name: 'inntektsportalen', version: '0.2.0' })
 registerTools(server, makeApi(getAccessToken, API))
 
 const transport = new StdioServerTransport()

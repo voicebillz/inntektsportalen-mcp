@@ -9,7 +9,9 @@ tilgangen i Inntektsportalen under **Profil → Tilkoblinger**.
 
 > Sikkerheten håndheves av Inntektsportalen-backend (default-deny + scopes).
 > MCP-en kan **aldri** gjøre noe du ikke selv kan, og aldri endre 2FA/passord,
-> åpne/lukke budsjettperioder eller bruke Assistenten/Simuler.
+> åpne/lukke budsjettperioder eller bruke Assistenten, dashbordet, lån-analysen,
+> verdianalyse av bolig eller Boligkjøp (de finnes bare i appen). Abonnementsnivået
+> ditt påvirker ikke MCP-tilgangen.
 
 Serveren finnes i to varianter — begge bruker **samme** verktøy- og regelstruktur
 (`src/tools.js`):
@@ -94,13 +96,13 @@ automatisk.
 
 | Scope | Tilgang |
 |---|---|
-| `statistics:read` | Statistikk/nøkkeltall (lese) |
+| `statistics:read` | Oversikt og nøkkeltall (lese) |
 | `profile:read` / `profile:write` | Profil — kun felt du selv kan endre |
 | `budget:read` / `budget:write` | Budsjett — innhold (ikke åpne/lukke perioder) |
 | `income:read` / `income:write` | Lønn, lønnshistorikk, feriepenger |
 | `costs:read` / `costs:write` | Faste kostnader |
 | `savings:read` / `savings:write` | Sparing |
-| `loans:read` / `loans:write` | Lån + inkasso (sammenlign lån: lese) |
+| `loans:read` / `loans:write` | Lån og inkasso |
 | `tax:read` | Skatteberegning (lese) |
 | `sifo:read` | SIFO-referansebudsjett (lese) |
 

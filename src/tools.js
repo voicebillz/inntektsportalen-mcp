@@ -7,7 +7,8 @@
 //
 // Backend håndhever til slutt all tilgang (default-deny + scopes); MCP-en kan
 // aldri gjøre noe brukeren ikke selv kan, og aldri 2FA/sikkerhet, budsjett
-// åpne/lukke, eller bruke Assistenten/Simuler.
+// åpne/lukke, eller bruke Assistenten, dashbordet, lån-analysen, verdianalyse
+// av bolig eller Boligkjøp (de er bare i appen).
 // =====================================================================
 import { z } from 'zod'
 
@@ -17,17 +18,25 @@ export function registerTools(server, api) {
   // Hjelper: pakk resultat som MCP text-content (JSON).
   const ok = (data) => ({ content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }] })
   const fail = (e) => ({ content: [{ type: 'text', text: `Feil: ${e?.message || e}` }], isError: true })
+  // Hint til klienten (ChatGPT/Claude bruker dem til å be om bekreftelse):
+  // get_/list_ = bare lesing, delete_ og update_budget = kan fjerne data.
+  const hints = (name) => {
+    const read = /^(get|list)_/.test(name)
+    return { readOnlyHint: read, destructiveHint: !read && (/^delete_/.test(name) || name === 'update_budget'), openWorldHint: false }
+  }
   const tool = (name, desc, shape, handler) =>
-    server.tool(name, desc, shape, async (args) => { try { return ok(await handler(args || {})) } catch (e) { return fail(e) } })
+    server.tool(name, desc, shape, hints(name), async (args) => { try { return ok(await handler(args || {})) } catch (e) { return fail(e) } })
+  // Oversikten skal vise hvorfor en del mangler (manglende tilgang, utlogget) i stedet for null.
+  const soft = (p) => p.catch((e) => ({ feil: e?.message || String(e) }))
 
-  // ---------------- Statistikk / oversikt (lesing) ----------------
-  tool('get_overview', 'Hent en samlet oversikt (budsjett-måneder, inntekt, kostnader, sparing, lån) — nyttig som statistikk-utgangspunkt.', {}, async () => {
+  // ---------------- Oversikt (lesing) ----------------
+  tool('get_overview', 'Hent en samlet oversikt (budsjett-måneder, inntekt, kostnader, sparing, lån) — et godt utgangspunkt for nøkkeltall. Deler du ikke har gitt tilgang til, får feltet «feil».', {}, async () => {
     const [income, costs, savings, loans, locks] = await Promise.all([
-      apiGet('/api/income').catch(() => null),
-      apiGet('/api/fixed-costs').catch(() => null),
-      apiGet('/api/savings').catch(() => null),
-      apiGet('/api/loans').catch(() => null),
-      apiGet('/api/budgets/locks').catch(() => null)
+      soft(apiGet('/api/income')),
+      soft(apiGet('/api/fixed-costs')),
+      soft(apiGet('/api/savings')),
+      soft(apiGet('/api/loans')),
+      soft(apiGet('/api/budgets/locks'))
     ])
     return { income, fixedCosts: costs, savings, loans, budgetMonths: locks }
   })
@@ -43,7 +52,7 @@ export function registerTools(server, api) {
   tool('get_budget', 'Hent budsjett for en måned (format YYYY-MM).',
     { month: z.string().regex(/^\d{4}-\d{2}$/).describe('Måned, f.eks. 2026-06') },
     ({ month }) => apiGet(`/api/budgets/${month}`))
-  tool('update_budget', 'Oppdater budsjett-innhold for en måned. Kan IKKE åpne eller lukke/låse perioder. `data` speiler budsjett-objektet.',
+  tool('update_budget', 'Lagre budsjettet for en måned. VIKTIG: lagringen ERSTATTER hele måneden, så hent måneden med get_budget først og send med alle linjene, også de som ikke endres. Kan IKKE åpne eller lukke/låse perioder. `data` speiler budsjett-objektet fra get_budget.',
     { month: z.string().regex(/^\d{4}-\d{2}$/), data: z.record(z.any()) },
     ({ month, data }) => apiPut(`/api/budgets/${month}`, data))
 

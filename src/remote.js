@@ -118,10 +118,14 @@ async function mcpPost(req, res) {
     })
     transport.onclose = () => { if (transport.sessionId) delete sessions[transport.sessionId] }
 
-    const server = new McpServer({ name: 'inntektsportalen', version: '0.1.0' })
+    const server = new McpServer({ name: 'inntektsportalen', version: '0.2.0' })
     registerTools(server, makeApi(async () => tokenHolder.token, API_BASE))
     await server.connect(transport)
     entry = { transport, tokenHolder }
+  } else if (sessionId) {
+    // Ukjent sesjon (f.eks. etter omstart/deploy — sesjonene ligger i minnet):
+    // MCP-spesifikasjonen sier 404, så klienten starter en ny sesjon selv.
+    return res.status(404).json({ jsonrpc: '2.0', error: { code: -32001, message: 'Sesjonen finnes ikke lenger' }, id: null })
   } else {
     return res.status(400).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Ugyldig eller manglende sesjon' }, id: null })
   }
@@ -134,7 +138,7 @@ async function mcpSession(req, res) {
   if (!bearerFrom(req)) return unauthorized(res)
   const sessionId = req.headers['mcp-session-id']
   const entry = sessionId ? sessions[sessionId] : undefined
-  if (!entry) return res.status(400).json({ error: 'Ugyldig eller manglende sesjon' })
+  if (!entry) return res.status(sessionId ? 404 : 400).json({ jsonrpc: '2.0', error: { code: sessionId ? -32001 : -32000, message: sessionId ? 'Sesjonen finnes ikke lenger' : 'Ugyldig eller manglende sesjon' }, id: null })
   entry.tokenHolder.token = bearerFrom(req)
   await entry.transport.handleRequest(req, res)
 }
