@@ -99,7 +99,30 @@ const bearerFrom = (req) => {
 // Hver sesjon har en mutbar token-holder som oppdateres per forespørsel,
 // slik at fornyede access-tokens fra klienten tas i bruk umiddelbart.
 // ---------------------------------------------------------------------
-const sessions = Object.create(null) // sessionId -> { transport, tokenHolder }
+const sessions = Object.create(null) // sessionId -> { transport, tokenHolder, lastUsed }
+const MAX_SESSIONS = Number(process.env.MCP_MAX_SESSIONS || 2000)
+const IDLE_MS = 2 * 60 * 60 * 1000 // sesjoner uten bruk i 2 t lukkes
+
+// Lukk sesjoner som ikke er brukt på en stund (minne, og ingen evige sesjoner).
+setInterval(() => {
+  const cut = Date.now() - IDLE_MS
+  for (const [sid, e] of Object.entries(sessions)) {
+    if ((e.lastUsed || 0) < cut) { try { e.transport.close() } catch { /* allerede lukket */ } delete sessions[sid] }
+  }
+}, 10 * 60 * 1000).unref()
+
+// Sjekk tokenet mot backend FØR en sesjon åpnes. Ugyldig/utløpt token → 401 +
+// WWW-Authenticate, så klienten fornyer eller starter OAuth på nytt (i stedet
+// for å få en sesjon der alle verktøy feiler). 403 betyr gyldig token som
+// mangler et scope — det er greit her. Nettverksfeil mot backend slipper
+// gjennom (backend håndhever uansett all tilgang på hvert kall).
+async function tokenIsValid(token) {
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 5000)
+  try {
+    const r = await fetch(`${API_BASE}/api/profile`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal })
+    return r.status !== 401
+  } catch { return true } finally { clearTimeout(t) }
+}
 
 async function mcpPost(req, res) {
   const token = bearerFrom(req)
@@ -110,11 +133,16 @@ async function mcpPost(req, res) {
 
   if (entry) {
     entry.tokenHolder.token = token // bruk nyeste token
+    entry.lastUsed = Date.now()
   } else if (!sessionId && isInitializeRequest(req.body)) {
+    if (!(await tokenIsValid(token))) return unauthorized(res)
+    if (Object.keys(sessions).length >= MAX_SESSIONS) {
+      return res.status(503).json({ jsonrpc: '2.0', error: { code: -32002, message: 'For mange åpne sesjoner. Prøv igjen om litt.' }, id: null })
+    }
     const tokenHolder = { token }
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
-      onsessioninitialized: (sid) => { sessions[sid] = { transport, tokenHolder } }
+      onsessioninitialized: (sid) => { sessions[sid] = { transport, tokenHolder, lastUsed: Date.now() } }
     })
     transport.onclose = () => { if (transport.sessionId) delete sessions[transport.sessionId] }
 
@@ -140,6 +168,7 @@ async function mcpSession(req, res) {
   const entry = sessionId ? sessions[sessionId] : undefined
   if (!entry) return res.status(sessionId ? 404 : 400).json({ jsonrpc: '2.0', error: { code: sessionId ? -32001 : -32000, message: sessionId ? 'Sesjonen finnes ikke lenger' : 'Ugyldig eller manglende sesjon' }, id: null })
   entry.tokenHolder.token = bearerFrom(req)
+  entry.lastUsed = Date.now()
   await entry.transport.handleRequest(req, res)
 }
 
